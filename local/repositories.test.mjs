@@ -31,12 +31,12 @@ stub.listen(0, '127.0.0.1')
 await once(stub, 'listening')
 const url = 'http://127.0.0.1:' + stub.address().port
 try {
-  assert.throws(() => storageConfig({ APP_ENV: 'other' }), /APP_ENV/)
-  assert.throws(() => storageConfig({ APP_ENV: 'production' }), /PINATA_JWT/)
-  assert.equal(storageConfig({}).environment, 'local')
+  assert.throws(() => storageConfig({ STORAGE_PROVIDER: 'other' }), /STORAGE_PROVIDER/)
+  assert.throws(() => storageConfig({ STORAGE_PROVIDER: 'pinata' }), /PINATA_JWT/)
+  assert.equal(storageConfig({}).provider, 'kubo')
   for (const env of [
-    { APP_ENV: 'local', PINATA_UPLOAD_URL: 'ignored' },
-    { APP_ENV: 'production', KUBO_API: 'ignored', PINATA_JWT: 'offline-token',
+    { STORAGE_PROVIDER: 'kubo', PINATA_UPLOAD_URL: 'ignored' },
+    { STORAGE_PROVIDER: 'pinata', KUBO_API: 'ignored', PINATA_JWT: 'offline-token',
       PINATA_UPLOAD_URL: url, PINATA_GATEWAY_URL: url },
   ]) {
     const repo = await loadRepository(storageConfig(env))

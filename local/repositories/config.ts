@@ -10,19 +10,19 @@ function baseURL(value: string | undefined, key: string, remote = false) {
 }
 
 export function storageConfig(env: NodeJS.ProcessEnv) {
-  const environment = env.APP_ENV ?? 'local'
-  switch (environment) {
-    case 'local':
-      return { environment, api: baseURL(env.KUBO_API || 'http://127.0.0.1:5001', 'KUBO_API') } as const
-    case 'production': {
+  const provider = env.STORAGE_PROVIDER ?? 'kubo'
+  switch (provider) {
+    case 'kubo':
+      return { provider, api: baseURL(env.KUBO_API || 'http://127.0.0.1:5001', 'KUBO_API') } as const
+    case 'pinata': {
       const jwt = env.PINATA_JWT?.trim()
       if (!jwt) throw Error('PINATA_JWT is required for Pinata')
       return {
-        environment, jwt,
+        provider, jwt,
         api: baseURL(env.PINATA_UPLOAD_URL || 'https://uploads.pinata.cloud', 'PINATA_UPLOAD_URL', true),
         gateway: baseURL(env.PINATA_GATEWAY_URL, 'PINATA_GATEWAY_URL', true),
       } as const
     }
-    default: throw Error('APP_ENV must be local or production')
+    default: throw Error('STORAGE_PROVIDER must be kubo or pinata')
   }
 }

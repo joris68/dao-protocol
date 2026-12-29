@@ -9,7 +9,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from main import Transformer
+from exchange_info import append, transform
+from protocol_client import ProtocolClient
+from transformer import Transformer
 
 ROOT = Path(__file__).resolve().parents[1]
 ALICE, BOB = ("0x" + char * 40 for char in "ab")
@@ -22,6 +24,7 @@ class ProtocolTest(unittest.TestCase):
         self.folder = Path(folder.name)
         self.client = httpx.Client(base_url="http://127.0.0.1:8787", trust_env=False)
         self.addCleanup(self.client.close)
+        self.protocol = ProtocolClient(self.client)
         self.ipfs_env = {**os.environ, "IPFS_PATH": str(self.folder / "ipfs")}
         subprocess.run(["ipfs", "init", "--profile=test"], env=self.ipfs_env,
                        stdout=subprocess.DEVNULL, check=True)
@@ -29,7 +32,7 @@ class ProtocolTest(unittest.TestCase):
                        env=self.ipfs_env, check=True)
         self.start_kubo()
         self.start()
-        self.worker = Transformer(self.post)
+        self.worker = Transformer(self.protocol, transform, append)
 
     def start_kubo(self):
         self.kubo = subprocess.Popen(["ipfs", "daemon", "--offline"], env=self.ipfs_env,
@@ -49,20 +52,20 @@ class ProtocolTest(unittest.TestCase):
 
     def test_repository_contract(self):
         with self.assertRaisesRegex(ValueError, "Expected the proven local fixture"):
-            self.post("/encrypt", {"kind": "records", "data": "[]"})
+            self.protocol.post("/encrypt", {"kind": "records", "data": "[]"})
         subprocess.run(["node", "local/repositories.test.mjs"], cwd=ROOT, timeout=30, check=True)
 
     def test_ipfs_persistence(self):
         data = "private sample" * 50000
-        cid = self.worker.upload("records", data)
+        cid = self.protocol.upload("records", data)
         self.assertFalse((self.folder / cid).exists())
         self.assertGreater(len(self.rpc("ls", arg=cid).json()["Objects"][0]["Links"]), 1)
         self.stop(self.kubo)
         with self.assertRaisesRegex(ValueError, "IPFS unavailable"):
-            self.worker.upload("records", data)
+            self.protocol.upload("records", data)
         self.start_kubo()
         self.assertIn(cid, self.rpc("pin/ls", arg=cid, type="recursive").json()["Keys"])
-        self.assertEqual(self.worker.read(cid, "records"), data)
+        self.assertEqual(self.protocol.read(cid, "records"), data)
 
     def start(self):
         self.server = subprocess.Popen(
@@ -72,7 +75,7 @@ class ProtocolTest(unittest.TestCase):
         self.addCleanup(self.stop, self.server)
         for _ in range(100):
             try:
-                self.post("/chain")
+                self.protocol.chain()
                 return
             except httpx.ConnectError:
                 time.sleep(0.1)
@@ -88,49 +91,60 @@ class ProtocolTest(unittest.TestCase):
         return json.loads(subprocess.check_output(
             ["node", "local/test-client.mjs", owner, mode], cwd=ROOT, timeout=15))
 
-    def post(self, path, body=None):
-        response = self.client.post(path, json=body or {})
-        if response.is_error:
-            raise ValueError(response.json()["error"])
-        return response.json()
-
     def test_fastapi_listener(self):
         worker = subprocess.Popen(["uvicorn", "main:app", "--log-level", "warning"])
         self.addCleanup(self.stop, worker)
         self.contribute(ALICE)
         for _ in range(100):
-            if self.post("/chain")["assets"][0]["status"] == "Finished":
+            if self.protocol.chain()["assets"][0]["status"] == "Finished":
                 health = self.client.get("http://127.0.0.1:8000/health").json()
                 self.assertEqual(health["engine"], "duckdb")
                 return
             time.sleep(0.1)
         self.fail("No transformation event")
 
+    def test_custom_transform(self):
+        def lowercase(data):
+            return {"timezone": data["timezone"].lower()}
+
+        self.contribute(ALICE)
+        worker = Transformer(self.protocol, lowercase, append)
+        self.assertEqual(worker.poll(), 0)
+        state = self.protocol.chain()
+        asset = state["assets"][0]
+        records = json.loads(self.protocol.read(asset["transformedCID"], "records"))
+        self.assertEqual(records[0]["timezone"], "utc")
+        self.assertEqual(records[0]["owner"], asset["account"])
+        db = self.folder / "result.db"
+        db.write_bytes(base64.b64decode(self.protocol.read(state["databaseCID"], "database")))
+        with duckdb.connect(str(db), read_only=True) as connection:
+            self.assertEqual(connection.execute("SELECT timezone FROM contributions").fetchall(), [("utc",)])
+
     def test_round_trip(self):
         failed = self.contribute(ALICE, "fail")
         self.assertEqual(failed["status"], "Failed")
         self.worker.poll()
-        self.assertEqual(self.post("/chain")["databaseCID"], "")
+        self.assertEqual(self.protocol.chain()["databaseCID"], "")
         first = self.contribute(ALICE)
         self.assertEqual(first["status"], "Contributed")
         self.assertNotIn(b"timezone", self.rpc("cat", arg=first["rawCID"]).content)
-        self.assertNotIn("rawData", json.dumps(self.post("/chain")))
+        self.assertNotIn("rawData", json.dumps(self.protocol.chain()))
         with self.assertRaisesRegex(ValueError, "already contributed"):
-            self.post("/contributions", {**first, "seal": "0x00"})
+            self.protocol.post("/contributions", {**first, "seal": "0x00"})
         self.assertEqual(self.worker.poll(), 0)
-        old = self.post("/chain")["databaseCID"]
+        old = self.protocol.chain()["databaseCID"]
         self.stop(self.server)
         self.start()
         self.contribute(BOB)
         self.assertEqual(self.worker.poll(), 0)
-        state = self.post("/chain")
+        state = self.protocol.chain()
         self.assertNotEqual(old, state["databaseCID"])
         self.assertEqual([a["status"] for a in state["assets"]], ["Failed", "Finished", "Finished"])
         for asset in state["assets"][1:]:
-            records = json.loads(self.worker.read(asset["transformedCID"], "records"))
+            records = json.loads(self.protocol.read(asset["transformedCID"], "records"))
             self.assertEqual(records[0]["owner"], asset["account"])
         db = self.folder / "result.db"
-        db.write_bytes(base64.b64decode(self.worker.read(state["databaseCID"], "database")))
+        db.write_bytes(base64.b64decode(self.protocol.read(state["databaseCID"], "database")))
         connection = duckdb.connect(str(db))
         try:
             rows = connection.execute("SELECT owner, timezone FROM contributions ORDER BY asset_id").fetchall()
@@ -138,39 +152,39 @@ class ProtocolTest(unittest.TestCase):
         finally:
             connection.close()
         self.worker.poll()
-        self.assertEqual(self.post("/chain"), state)
+        self.assertEqual(self.protocol.chain(), state)
 
     def test_attestation(self):
-        quote = self.worker.quote("sign")
-        self.post("/signing-key", quote)
+        quote = self.protocol.quote("sign")
+        self.protocol.post("/signing-key", quote)
         with self.assertRaisesRegex(ValueError, "repeated"):
-            self.post("/signing-key", quote)
+            self.protocol.post("/signing-key", quote)
         self.stop(self.server)
         self.start()
         with self.assertRaisesRegex(ValueError, "repeated"):
-            self.post("/signing-key", quote)
+            self.protocol.post("/signing-key", quote)
         for value in (0, 9999999999):
             with self.assertRaisesRegex(ValueError, "Stale"):
-                self.post("/signing-key", {**self.worker.quote("sign"), "timestamp": value})
+                self.protocol.post("/signing-key", {**self.protocol.quote("sign"), "timestamp": value})
         with self.assertRaisesRegex(ValueError, "Invalid mock quote"):
-            self.post("/signing-key", self.worker.quote("decrypt"))
-        self.worker.measurement = "other"
+            self.protocol.post("/signing-key", self.protocol.quote("decrypt"))
+        self.protocol.measurement = "other"
         with self.assertRaisesRegex(ValueError, "Wrong measurement"):
-            self.post("/signing-key", self.worker.quote("sign"))
+            self.protocol.post("/signing-key", self.protocol.quote("sign"))
 
     def test_file_type_before_submission(self):
         submission = self.contribute(ALICE, "prepare")
-        wrong = self.worker.upload("records", "[]")
+        wrong = self.protocol.upload("records", "[]")
         with self.assertRaisesRegex(ValueError, "Expected raw file"):
-            self.post("/contributions", {**submission, "rawCID": wrong})
-        self.assertEqual(self.post("/chain")["assets"], [])
+            self.protocol.post("/contributions", {**submission, "rawCID": wrong})
+        self.assertEqual(self.protocol.chain()["assets"], [])
         self.assertEqual(self.contribute(ALICE)["status"], "Contributed")
 
     def test_tampering(self):
         asset = self.contribute(ALICE)
         cid = asset["rawCID"]
         with self.assertRaisesRegex(ValueError, "Invalid transformation signature"):
-            self.post("/transformations", {"id": 0, "previousCID": "", "databaseCID": cid,
+            self.protocol.post("/transformations", {"id": 0, "previousCID": "", "databaseCID": cid,
                                            "transformedCID": cid, "signature": "0"*64})
         # A modified envelope gets a different, valid IPFS CID but fails our HMAC.
         damaged = bytearray(self.rpc("cat", arg=cid).content)
@@ -178,8 +192,8 @@ class ProtocolTest(unittest.TestCase):
         changed = self.client.post("http://127.0.0.1:5001/api/v0/add?cid-version=1&raw-leaves=true",
                                    files={"file": ("encrypted.bin", bytes(damaged))}).raise_for_status()
         with self.assertRaisesRegex(ValueError, "Corrupt ciphertext"):
-            self.worker.read(changed.json()["Hash"], "raw")
+            self.protocol.read(changed.json()["Hash"], "raw")
         self.rpc("pin/rm", arg=cid)
         self.rpc("repo/gc")
         self.assertEqual(self.worker.poll(), 1)
-        self.assertEqual(self.post("/chain")["assets"][0]["status"], "Contributed")
+        self.assertEqual(self.protocol.chain()["assets"][0]["status"], "Contributed")

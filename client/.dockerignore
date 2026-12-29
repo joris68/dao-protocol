@@ -1,0 +1,10 @@
+**
+!src/**
+!test/**
+!public/**
+!*.json
+!*.ts
+!index.html
+!eslint.config.js
+**/.env
+**/.env.*
