@@ -1,14 +1,18 @@
+import { chainConfig } from "../protocol/config.ts"
+import { config } from "./config.mjs"
+import { loadRepository } from "./repositories/index.ts"
+import { StorageError } from "./repositories/repository.ts"
 import { createServer } from 'node:http'
 import { access, check, hash, matches } from './access.mjs'
 import { registry } from './registry.mjs'
-import { encodeJournal, fingerprint, sellers, source } from '../client/src/lib/contribution.ts'
+import { encodeJournal } from '../client/src/lib/journal.ts'
+import { fingerprint, sellers, source } from '../client/src/config.ts'
 
-const dir = process.env.DATA_DIR || '.local'
-const vault = access(dir, process.env.MOCK_ATTESTER || 'local-attester', process.env.MOCK_MEASUREMENT || 'local-compose')
-const chain = await registry(dir)
+const vault = access(config, await loadRepository(config.storage))
+const chain = await registry(config.dir)
 const rawData = JSON.stringify({ timezone: 'UTC' })
 const extractionHash = '0x' + hash('timezone')
-const image = '22'.repeat(32)
+const image = chainConfig.imageId.slice(2)
 
 function proof(timestamp) {
   const journal = { notaryKeyFingerprint: fingerprint, method: 'GET', url: source,
@@ -16,10 +20,10 @@ function proof(timestamp) {
   const journalDataAbi = encodeJournal(journal, rawData)
   const journalHash = hash(Buffer.from(journalDataAbi.slice(2), 'hex'))
   const zkProof = '0x' + hash(Buffer.from(image + journalHash, 'hex'))
-  return { journal, rawData, journalDataAbi, journalHash: '0x' + journalHash, zkProof }
+  return { journal, journalDataAbi, journalHash: '0x' + journalHash, zkProof }
 }
 
-function handle(path, body) {
+async function handle(path, body) {
   switch (path) {
     case '/prove': {
       check(body.url === source && body.method === 'GET', 'Unapproved source')
@@ -30,16 +34,22 @@ function handle(path, body) {
       const { data, meta } = body.presentation
       check(Number.isSafeInteger(meta.timestamp) && matches(data, vault.prove(meta.timestamp)))
       check(JSON.stringify(body.extraction?.['response.body']?.jmespath) === '["timezone"]')
-      return { data: proof(meta.timestamp) }
+      const { journalDataAbi, zkProof } = proof(meta.timestamp)
+      return { data: { journalDataAbi, zkProof } }
     }
     case '/encrypt':
-      if (body.kind === 'raw') check(body.data === rawData, 'Expected the proven local fixture')
+      check(body.kind === 'raw' && body.data === rawData, 'Expected the proven local fixture')
+      return vault.encrypt(body)
+    // The browser proxy does not expose worker uploads.
+    case '/worker/encrypt':
+      check(body.kind === 'records' || body.kind === 'database')
       return vault.encrypt(body)
     case '/decrypt': return vault.decrypt(body)
     case '/signing-key': return vault.signingKey(body)
     case '/contributions': {
       const { owner, journal, journalHash, seal, rawCID } = body
-      check(sellers.includes(owner) && vault.exists(rawCID) && Number.isSafeInteger(journal.tlsTimestamp))
+      check(sellers.includes(owner) && Number.isSafeInteger(journal.tlsTimestamp))
+      await vault.requireFile(rawCID, 'raw')
       const expected = proof(journal.tlsTimestamp)
       const valid = Object.entries(expected.journal).every(([k, v]) => journal[k] === v) &&
         expected.journalHash === journalHash && expected.zkProof === seal
@@ -49,9 +59,11 @@ function handle(path, body) {
     case '/chain': return chain.state
     case '/transformations': {
       const { id, transformedCID, previousCID, databaseCID, signature } = body
-      check(Number.isSafeInteger(id) && vault.exists(transformedCID) && vault.exists(databaseCID))
+      check(Number.isSafeInteger(id) && typeof previousCID === 'string')
       check(vault.verify([id, transformedCID, previousCID, databaseCID].join('|'), signature),
         'Invalid transformation signature')
+      await vault.requireFile(transformedCID, 'records')
+      await vault.requireFile(databaseCID, 'database')
       return chain.finish({ id, transformedCID, previousCID, databaseCID })
     }
     default: throw Error('Unknown action')
@@ -61,6 +73,7 @@ function handle(path, body) {
 async function respond(path, body) {
   try { return { status: 200, result: await handle(path, body) } }
   catch (error) {
+    if (error instanceof StorageError) return { status: 503, result: { error: error.message } }
     return { status: 400, result: { error: error.code || error instanceof TypeError ?
       'Invalid request or missing file' : error.message } }
   }
@@ -81,4 +94,4 @@ createServer(async (req, res) => {
     const { status, result } = await respond(req.url, JSON.parse(Buffer.concat(chunks)))
     res.writeHead(status).end(JSON.stringify(result))
   } catch { res.writeHead(400).end('{"error":"Bad request"}') }
-}).listen(8787, process.env.BIND || '127.0.0.1')
+}).listen(config.port, config.host)

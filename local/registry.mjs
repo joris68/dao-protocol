@@ -1,7 +1,8 @@
+import { chainConfig } from "../protocol/config.ts"
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { check } from './access.mjs'
-import { fingerprint, source, sellers } from '../client/src/lib/contribution.ts'
+import { fingerprint, source, sellers } from '../client/src/config.ts'
 
 // Each restart creates an isolated EVM. Replay only public transactions to
 // rebuild the contract and event index from the Docker volume.
@@ -10,13 +11,13 @@ export async function registry(dir) {
   const cwd = process.cwd()
   process.chdir(new URL('../protocol/', import.meta.url).pathname)
   const { network } = await import('hardhat')
-  const { ethers } = await network.create({ network: 'hardhatMainnet' })
+  const { ethers } = await network.create({ network: chainConfig.network })
   process.chdir(cwd)
   const [worker, ...accounts] = await ethers.getSigners()
   const verifier = await ethers.deployContract('MockRiscZeroVerifier')
   await verifier.waitForDeployment()
   const registry = await ethers.deployContract('DataRegistryImpl', [
-    await verifier.getAddress(), '0x' + '22'.repeat(32), fingerprint, source, worker.address,
+    await verifier.getAddress(), chainConfig.imageId, fingerprint, source, worker.address,
   ])
   await registry.waitForDeployment()
   const state = { assets: [], events: [], databaseCID: '' }

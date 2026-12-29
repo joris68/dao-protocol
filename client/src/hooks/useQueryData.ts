@@ -1,18 +1,9 @@
+import { apiBase } from "@/config"
 import { useEffect, useState } from 'react'
 import { contribute, type Asset } from '@/lib/contribution'
+import { post } from '@/lib/api'
 
-async function send(path: string, body: object) {
-  const response = await fetch('/api' + path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
-  })
-  if (!response.headers.get('content-type')?.includes('application/json')) {
-    throw Error('Start the local access service and try again.')
-  }
-  const result = await response.json()
-  if (!response.ok) throw Error(result.error || 'Local service unavailable')
-  return result
-}
+const send = post.bind(null, apiBase)
 
 export function useQueryData() {
   const [assets, setAssets] = useState<Asset[]>([])

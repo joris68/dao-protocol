@@ -6,33 +6,70 @@ Docker Desktop with Compose is the only host dependency. From this directory run
 docker compose up --build --wait
 ```
 
-Open [the client](http://localhost:5173), choose **Try a contribution**, select a sample seller and press **Prove and contribute**. The status moves from Contributed to Finished after the worker polls the registry. Repeat with the other seller to append a second row. Each seller can contribute this source once. The sample comes from the original exchange information script and uses a synthetic UTC response. No wallet, API credentials or real data are required.
+Open [the client](http://localhost:5173), choose **Try a contribution**, select a sample seller and press **Prove and contribute**. The status moves from Contributed to Finished after the worker polls the registry. Repeat with the other seller to append a second row. Each seller can contribute this source once. The sample uses a synthetic UTC response for the exchange information endpoint. No wallet, API credentials or real data are required.
 
 The [worker health endpoint](http://localhost:8000/health) shows whether the worker can reach the registry. Inspect the public transactions and latest database CID with
 
 ```sh
-docker compose exec access node -e "fetch('http://127.0.0.1:8787/chain',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(r=>r.json()).then(console.log)"
+docker compose exec access node --input-type=module -e "import { config } from './local/config.mjs'; fetch(config.url+'/chain',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(r=>r.json()).then(console.log)"
 docker compose logs -f transformer access
 ```
 
-Stop with `docker compose down`. The registry volume retains the encrypted objects, local vault and public transaction history. The local EVM replays the history on startup. To run a fresh demo without deleting existing data, stop the stack and use `docker compose -p dao-fresh up --build --wait`.
+Stop with `docker compose down`. Keep both volumes. The `ipfs` volume retains pinned ciphertext. The `registry` volume retains the vault, authenticated file types, replay window and public transaction history. The local EVM replays the history on startup. To run a fresh demo without deleting existing data, stop the stack and use `docker compose -p dao-fresh up --build --wait`.
+
+## Environments
+
+Compose reads the root `.env` file. Copy [.env.example](.env.example) to `.env` to override defaults. Keep credentials out of Git and out of all `VITE_` variables.
+
+| APP_ENV | Repository | Required settings |
+|---|---|---|
+| `local` (default) | [Kubo](local/repositories/kubo.ts) | None |
+| `production` | [Pinata](local/repositories/pinata.ts) | `PINATA_JWT` and an HTTPS `PINATA_GATEWAY_URL` such as `https://example.mypinata.cloud` |
+
+**Production mode selects real storage only.** Pinata uploads encrypted files to public IPFS. Its upload JWT goes only to the access service. Set the gateway base URL without an `/ipfs` suffix. The selected gateway must permit public reads. The proof, chain, access keys and attestation remain simulations. Continue to use synthetic data.
+
+Stop the stack with `docker compose down` before switching environments. Edit `.env` and rerun `docker compose up --build --wait`. Each environment has its own registry and vault volume. Changing environments does not migrate files. Keep the `pinata_registry` volume to retain the keys for remote ciphertext.
+
+The [factory](local/repositories/index.ts) loads one implementation of [StorageRepository](local/repositories/repository.ts). Both expose `pin(bytes)` and `retrieve(cid)`. The access layer owns encryption and file validation. The repositories handle storage and use the same binary data format.
+
+| Layer | Configuration |
+|---|---|
+| React and proxy | [Public settings](client/src/config.ts) and [Vite](client/vite.config.ts) use `VITE_API_BASE`, `SOURCE_URL` mapped to `VITE_SOURCE_URL`, and the server-side `ACCESS_URL`. |
+| Access | [config.mjs](local/config.mjs) sets the listener, data directory and mock attestation settings. |
+| Storage | [config.ts](local/repositories/config.ts) validates only the selected environment's endpoints and credentials. |
+| Worker | [config.py](TransformationService/config.py) reads `ACCESS_URL`, `POLL_SECONDS` and mock attestation settings. |
+| Chain | [config.ts](protocol/config.ts) defines the isolated EVM and mock verifier image ID. |
+
+## Local IPFS
+
+Kubo runs offline on an internal Docker network shared with the access service. Its API and gateway have no published ports. After contributing, list the pinned content identifiers (CIDs) from inside Docker.
+
+```sh
+docker compose exec kubo ipfs pin ls --type=recursive
+```
+
+The browser and FastAPI send data to the access service. [access.mjs](local/access.mjs) encrypts it and passes the encrypted bytes to [kubo.ts](local/repositories/kubo.ts). Its `pin` function asks Kubo to save the bytes, checks that the file and all its chunks are pinned, and returns the CID. Pinning protects the file from local garbage collection.
+
+After an attestation check, `retrieve` downloads the encrypted file with `cat`. It asks Kubo to recompute the CID using the same chunking settings with `only-hash=true`. This checks the content without saving a second copy. The access service verifies the HMAC before decrypting. Files registered before the upgrade remain readable from the old registry volume. Re-upload unsubmitted files from earlier versions.
 
 ## Development and tests
 
-React source is mounted read-only for hot reload. Rebuild after changing shared protocol code, services, dependencies or contracts. All package installations and compilation run inside Docker. The initial build downloads base images, packages and Solidity compilers. No live chain or external provider is contacted by the contribution flow.
+React source is mounted read-only for hot reload. Rebuild after changing shared protocol code, services, dependencies or contracts. All package installations and compilation run inside Docker. The initial build downloads base images, packages and Solidity compilers. Local mode contacts no external provider during contributions.
 
 ```sh
 docker build --target checks .
 ```
 
-The checks target runs the React build and lint, a Hardhat contract test and four integration tests. Docker caches successful steps. Use `--no-cache` to force a full rebuild. The integration stage runs with external networking disabled. It starts the HTTP services on loopback and exercises the same TypeScript contribution function used by React. Coverage includes automatic processing, two sellers, restart recovery, ciphertext tampering, failed proofs, duplicate submissions, invalid signatures and stale or repeated mock quotes.
+The checks target runs the React build, lint and contribution tests, a Hardhat contract test and seven integration tests. Docker caches successful steps. Use `--no-cache` to force a full rebuild. The integration stage runs with external networking disabled. It starts Kubo and the HTTP services on loopback and exercises the same TypeScript contribution function used by React. Storage contract tests run against real Kubo and an offline HTTP stand-in for Pinata. Coverage includes multi-block pin persistence, automatic processing, two sellers, restart recovery, ciphertext tampering, failed proofs, duplicate submissions, invalid signatures and stale or repeated mock quotes.
 
 ## Protocol boundaries
 
-- **Client** runs the two simulated vlayer requests, verifies the returned ABI layout, hashes the full journal with SHA-256, sends the extraction to the access service and submits only public metadata, digest, seal and CID. The raw extraction stays outside transaction calldata.
-- **Access** runs the JavaScript service and an in-process Hardhat network. The Solidity registry checks the source, notary, mock seal, duplicate submissions, worker address and previous database CID. Seller labels map to local signers. The service indexes contract receipts for the worker. Proofs are reproducible fixtures, with no TLSNotary or real zero-knowledge verification.
-- **Storage** uses AES-256-CTR with a fresh IV and HMAC-SHA256. CIDv1 names address encrypted files in a Docker volume. Local keys stand in for Lit PKPs. Neither Pinata nor IPFS is contacted.
-- **Worker** runs FastAPI and DuckDB. Each read and signing-key request carries an HMAC mock quote bound to the operation, CID, timestamp, nonce and configured measurement. The access service checks a 60-second window and tracks used nonces in memory. FastAPI authenticates the proposed update with a local HMAC key. The JavaScript service submits it with the Hardhat worker account. No TDX hardware, Phala deployment or production signing key is involved.
+The [Lit Actions](litActions/) are work in progress for the future Lit Network integration. Keep them separate from the [JavaScript mock](local/access.mjs) that handles encryption, decryption and key access locally. Both Compose storage modes currently use the mock. Selecting Pinata changes storage only.
+
+- **Client** runs both simulated vlayer requests through [contribute](client/src/lib/contribution.ts). The prover returns the seal and ABI bytes. The [journal codec](client/src/lib/journal.ts) decodes the six fields and hashes the complete journal with SHA-256. The client sends the extraction to the access service and submits only public metadata, digest, seal and CID. The raw extraction stays outside transaction calldata.
+- **Access** runs the [local API](local/server.mjs). The [registry adapter](local/registry.mjs) starts an in-process Hardhat network and creates the verifier and registry on startup. The Solidity registry checks the source, notary, mock seal, duplicate submissions, worker address and previous database CID. Seller labels map to local signers. The service indexes contract receipts for the worker. Proofs are reproducible fixtures, with no TLSNotary or real zero-knowledge verification.
+- **Storage** uses AES-256-CTR with a fresh IV and HMAC-SHA256. Each new upload has an authenticated file type checked before registration. Local keys stand in for Lit PKPs. Local mode uses offline Kubo. Production storage uses Pinata.
+- **Worker** runs FastAPI and DuckDB. Each read and signing-key request carries an HMAC mock quote bound to the operation, CID, timestamp, nonce and configured measurement. The access service checks a 60-second window and persists the replay window in the registry volume. FastAPI authenticates the proposed update with a local HMAC key. The JavaScript service submits it with the Hardhat worker account. No TDX hardware, Phala deployment or production signing key is involved.
 - **Schema** stores the asset ID, Hardhat seller address, source URL, TLS timestamp and timezone. The fixture and schema are examples for the contribution protocol. Buyer queries are outside this demo.
 
-Use synthetic data only. The development attestation secret is public by default. Local callers can impersonate participants. The contract alone cannot prove that separately supplied metadata or encrypted content matches the journal digest. The local service checks against the known fixture. A production deployment would need a proof binding those values and a trusted attestation verifier. Older provider scripts under protocol/scripts and litActions are outside the Docker workflow.
+Use synthetic data only. The development attestation secret is public by default. Local callers can impersonate participants. The contract alone cannot prove that separately supplied metadata or encrypted content matches the journal digest. The local service checks against the known fixture. A production deployment would need a proof binding those values and a trusted attestation verifier.

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useQueryData } from '@/hooks/useQueryData'
-import { sellers, source } from '@/lib/contribution'
+import { sellers, source } from '@/config'
 
 const stages = ['Requesting web proof', 'Compressing proof', 'Encrypting and storing', 'Submitting to registry']
 

@@ -1,0 +1,16 @@
+services:
+  access:
+    build: { context: ., target: access }
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      BIND: 0.0.0.0
+      ACCESS_PORT: ${ACCESS_PORT:-8787}
+      DATA_DIR: /data
+      SOURCE_URL: ${SOURCE_URL:-}
+      MOCK_ATTESTER: ${MOCK_ATTESTER:-local-attester}
+      MOCK_MEASUREMENT: ${MOCK_MEASUREMENT:-local-compose}
+    healthcheck:
+      test: ["CMD", "node", "local/health.mjs"]
+      interval: 3s
+      timeout: 2s
+      retries: 10

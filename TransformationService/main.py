@@ -5,7 +5,7 @@ import hashlib
 import hmac
 import json
 import logging
-import os
+import config
 import secrets
 import duckdb
 import tempfile
@@ -37,8 +37,8 @@ def append(snapshot, record):
 class Transformer:
     def __init__(self, post):
         self.post = post
-        self.measurement = os.getenv("MOCK_MEASUREMENT", "local-compose")
-        self.attester = os.getenv("MOCK_ATTESTER", "local-attester").encode()
+        self.measurement = config.MOCK_MEASUREMENT
+        self.attester = config.MOCK_ATTESTER
 
     def quote(self, operation, cid=""):
         timestamp = int(time.time())
@@ -55,7 +55,7 @@ class Transformer:
         return result["data"]
 
     def upload(self, kind, data):
-        return self.post("/encrypt", {"kind": kind, "data": data})["cid"]
+        return self.post("/worker/encrypt", {"kind": kind, "data": data})["cid"]
 
     def process(self, asset, previous):
         raw = self.read(asset["rawCID"], "raw")
@@ -98,7 +98,7 @@ class Transformer:
 
 
 async def consume(app):
-    with httpx.Client(base_url=os.getenv("ACCESS_URL", "http://127.0.0.1:8787"),
+    with httpx.Client(base_url=config.ACCESS_URL,
                       timeout=30, trust_env=False) as client:
         def post(path, body):
             return client.post(path, json=body).raise_for_status().json()
@@ -111,7 +111,7 @@ async def consume(app):
             except Exception as exc:
                 LOG.warning("Registry unavailable (%s)", type(exc).__name__)
                 app.state.status = "offline"
-            await asyncio.sleep(2)
+            await asyncio.sleep(config.POLL_SECONDS)
 
 
 @asynccontextmanager

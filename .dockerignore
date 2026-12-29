@@ -1,6 +1,7 @@
 **
 !client/
 !client/src/**
+!client/test/**
 !client/public/**
 !client/*.json
 !client/*.ts
@@ -17,3 +18,7 @@
 !protocol/tsconfig.json
 !protocol/contracts/**
 !protocol/test/**
+
+!local/repositories/
+!local/repositories/*.ts
+!protocol/config.ts
