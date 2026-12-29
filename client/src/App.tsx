@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { ContributeWizard } from '@/components/contribution/ContributeWizard'
 
 function App() {
-  const [showComingSoon, setShowComingSoon] = useState(false)
+  const [showConcepts, setShowConcepts] = useState(false)
   const [showWizard, setShowWizard] = useState(false)
 
   return (
@@ -12,19 +12,19 @@ function App() {
 
         {/* Tag */}
         <span className="text-xs font-medium tracking-widest uppercase text-purple-400 border border-purple-400/30 rounded-full px-4 py-1.5">
-          Decentralized · Fair · Private
+          Protocol sandbox
         </span>
 
         {/* Hero */}
         <h1 className="text-5xl md:text-7xl font-bold tracking-tight text-foreground leading-tight">
-          Welcome to the world's first{' '}
+          Contribute to a{' '}
           <span className="text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-violet-300">
-            completely fair data DAO
+            local data DAO
           </span>
         </h1>
 
         <p className="text-muted-foreground text-lg max-w-xl">
-          A protocol where you own your data, set the terms, and continuously earn with your data.
+          Follow a sample record from a simulated web proof to an encrypted community database.
         </p>
 
         {/* Actions */}
@@ -33,7 +33,7 @@ function App() {
             variant="outline"
             size="lg"
             className="border-border text-foreground hover:bg-muted min-w-44"
-            onClick={() => setShowComingSoon((v) => !v)}
+            onClick={() => setShowConcepts((v) => !v)}
           >
             Explore Concepts
           </Button>
@@ -43,14 +43,14 @@ function App() {
             className="bg-purple-600 hover:bg-purple-500 text-white shadow-lg shadow-purple-900/40 min-w-44 text-base font-semibold"
             onClick={() => setShowWizard((v) => !v)}
           >
-            Contribute Your Data
+            Try a contribution
           </Button>
         </div>
 
-        {/* Coming soon */}
-        {showComingSoon && (
+
+        {showConcepts && (
           <div className="mt-2 px-6 py-4 rounded-xl border border-purple-400/20 bg-purple-950/30 text-muted-foreground text-sm">
-            Coming soon — concepts are on their way.
+            The registry stores a journal digest and file references. After verification, the worker reads the encrypted input, appends a row and registers the updated database.
           </div>
         )}
 

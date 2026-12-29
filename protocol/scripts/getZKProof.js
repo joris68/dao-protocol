@@ -14,8 +14,8 @@ const DATAREGISTRY_ABI = DataRegistryImpl.abi;
 const PRIVATE_KEY_CONTRIBUTOR = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
 const ADDRESS_CONTRIBUTOR = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8";
 
-const CLIENT_ID = "4f028e97-b7c7-4a81-ade2-6b1a2917380c";
-const BEARER_TOKEN = "jUWXi1pVUoTHgc7MOgh5X0zMR12MHtAhtjVgMc2DM3B3Uc8WEGQAEix83VwZ";
+const CLIENT_ID = process.env.VLAYER_CLIENT_ID;
+const BEARER_TOKEN = process.env.VLAYER_TOKEN;
 
 const WEB_PROVER_URL = "https://web-prover.vlayer.xyz/api/v1/prove";
 const ZK_PROVER_URL = "https://zk-prover.vlayer.xyz/api/v0/compress-web-proof";
@@ -72,7 +72,7 @@ async function compressWebProof(presentation, jmespathQueries) {
   return res.json();
 }
 
-//const SUBMIT_ABI = ["function processNewDataSubmission(bytes32 journalHash, (bytes32 notaryKeyFingerprint, string method, string url, uint256 tlsTimestamp, bytes32 extractionHash) journal, bytes calldata seal, bytes32 fileCID)"];
+//const SUBMIT_ABI = ["function submitContribution(bytes32 journalHash, (bytes32 notaryKeyFingerprint, string method, string url, uint256 tlsTimestamp, bytes32 extractionHash) journal, bytes calldata seal, bytes32 fileCID)"];
 //const GET_FILE_ABI = ["function getFilesForAddres(address owner)"]
 
 async function sumbitContribution(compressedWebProof) {
@@ -99,7 +99,7 @@ async function sumbitContribution(compressedWebProof) {
   const encryptedCID = await uploadFile(encryptedData);
 
   const journal = { notaryKeyFingerprint, method, url, tlsTimestamp, extractionHash };
-  const tx = await dataRegistry.processNewDataSubmission(journalHash, journal, zkProof, encryptedCID);
+  const tx = await dataRegistry.submitContribution(journalHash, journal, zkProof, encryptedCID);
   const receipt = await tx.wait();
   console.log("Contribution submitted! tx:", receipt.hash);
   return encryptedCID;

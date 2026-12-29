@@ -2,53 +2,37 @@
 pragma solidity ^0.8.28;
 
 interface IDataRegistry {
-    
+    enum FileStatus { Failed, Contributed, Finished }
+
     struct File {
-        address owner;
-        bytes32 rawDataHash;
-        string  fileCID;
+        string rawCID;
+        string transformedCID;
         FileStatus status;
-        string sourceUrl;
-        uint256 tlstimestamp;
+        bytes32 sourceUrl;
+        uint256 tlsTimestamp;
+        bytes32 journalHash;
     }
 
     struct JournalData {
         bytes32 notaryKeyFingerprint;
-        string  method;
-        string  url;
+        string method;
+        string url;
         uint256 tlsTimestamp;
         bytes32 extractionHash;
     }
 
-
-    struct TransformJob {
-        address whatEver;
-    }
-
-    /// @notice Emitted when a contribution is successfully verified
-    event ContributionVerified(
-        address owner,
-        uint256 timestamp,
-        uint256 blockNumber
+    event ContributionSubmitted(address indexed owner, uint256 indexed index, FileStatus status);
+    event ContributionVerified(address indexed owner, uint256 indexed index, string rawCID);
+    event TransformationSubmitted(
+        address indexed owner, uint256 indexed index, string transformedCID, string databaseCID
     );
 
-    event ContributionSubmitted(
-        address owner,
-        uint256 timestamp,
-        uint256 blockNumber
-    );
+    function submitContribution(
+        bytes32 journalHash, JournalData calldata journal, bytes calldata seal, string calldata rawCID
+    ) external;
 
-
-    //enum PermissonMode {
-   //     open,
-    //    restricted
-    //}
-
-    enum FileStatus {
-        success,
-        failed,
-        proven,
-        aborted
-    }
-
+    function submitTransformation(
+        address owner, uint256 index, string calldata transformedCID,
+        string calldata previousCID, string calldata nextCID
+    ) external;
 }

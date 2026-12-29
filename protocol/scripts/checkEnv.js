@@ -1,3 +1,3 @@
 import 'dotenv/config';
 
-console.log(process.env.PINATA_JWT)
+console.log("Pinata token configured:", Boolean(process.env.PINATA_JWT))

@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.28;
 
-struct Receipt {
-    bytes seal;
-    bytes32 claimDigest;
-}
-
+// Publicly reproducible test seal. Never deploy this as a real proof verifier.
 contract MockRiscZeroVerifier {
-    function verify(bytes calldata seal, bytes32 imageId, bytes32 journalDigest) public view {
-
+    function verify(bytes calldata seal, bytes32 imageId, bytes32 digest) external pure {
+        require(seal.length == 32 && bytes32(seal) == sha256(abi.encodePacked(imageId, digest)),
+            "Invalid mock seal");
     }
-    function verifyIntegrity(Receipt calldata) external pure {}
 }

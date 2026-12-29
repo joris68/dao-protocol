@@ -1,6 +1,6 @@
 
-const CLIENT_ID = "4f028e97-b7c7-4a81-ade2-6b1a2917380c";
-const BEARER_TOKEN = "jUWXi1pVUoTHgc7MOgh5X0zMR12MHtAhtjVgMc2DM3B3Uc8WEGQAEix83VwZ";
+const CLIENT_ID = process.env.VLAYER_CLIENT_ID;
+const BEARER_TOKEN = process.env.VLAYER_TOKEN;
 
 const WEB_PROVER_URL = "https://web-prover.vlayer.xyz/api/v1/prove";
 const DEBUG_URL = "https://zk-prover.vlayer.xyz/api/v0/debug/journal-decode-helper";

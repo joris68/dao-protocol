@@ -1,0 +1,43 @@
+x-mock: &mock
+  MOCK_ATTESTER: ${MOCK_ATTESTER:-local-attester}
+  MOCK_MEASUREMENT: local-compose
+
+services:
+  access:
+    build: { context: ., target: access }
+    environment:
+      <<: *mock
+      BIND: 0.0.0.0
+      DATA_DIR: /data
+    volumes:
+      - registry:/data
+    ports:
+      - "127.0.0.1:8787:8787"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/chain',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>process.exit(r.ok?0:1))"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+  transformer:
+    build: { context: ., target: transformer }
+    depends_on:
+      access:
+        condition: service_healthy
+    environment:
+      <<: *mock
+      ACCESS_URL: http://access:8787
+    ports:
+      - "127.0.0.1:8000:8000"
+  client:
+    build: { context: ., target: client }
+    depends_on:
+      access:
+        condition: service_healthy
+    environment:
+      ACCESS_URL: http://access:8787
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - ./client/src:/app/client/src:ro
+volumes:
+  registry:
