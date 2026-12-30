@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from exchange_info import append, transform
+from github_profile import append, transform
 from protocol_client import ProtocolClient
 from transformer import Transformer
 
@@ -51,7 +51,7 @@ class ProtocolTest(unittest.TestCase):
                                 params=params).raise_for_status()
 
     def test_repository_contract(self):
-        with self.assertRaisesRegex(ValueError, "Expected the proven local fixture"):
+        with self.assertRaisesRegex(ValueError, "Expected the GitHub profile"):
             self.protocol.post("/encrypt", {"kind": "records", "data": "[]"})
         subprocess.run(["node", "local/repositories.test.mjs"], cwd=ROOT, timeout=30, check=True)
 
@@ -104,21 +104,21 @@ class ProtocolTest(unittest.TestCase):
         self.fail("No transformation event")
 
     def test_custom_transform(self):
-        def lowercase(data):
-            return {"timezone": data["timezone"].lower()}
+        def limit_repos(data):
+            return {**data, "public_repos": min(data["public_repos"], 10)}
 
         self.contribute(ALICE)
-        worker = Transformer(self.protocol, lowercase, append)
+        worker = Transformer(self.protocol, limit_repos, append)
         self.assertEqual(worker.poll(), 0)
         state = self.protocol.chain()
         asset = state["assets"][0]
         records = json.loads(self.protocol.read(asset["transformedCID"], "records"))
-        self.assertEqual(records[0]["timezone"], "utc")
+        self.assertEqual(records[0]["public_repos"], 10)
         self.assertEqual(records[0]["owner"], asset["account"])
         db = self.folder / "result.db"
         db.write_bytes(base64.b64decode(self.protocol.read(state["databaseCID"], "database")))
         with duckdb.connect(str(db), read_only=True) as connection:
-            self.assertEqual(connection.execute("SELECT timezone FROM contributions").fetchall(), [("utc",)])
+            self.assertEqual(connection.execute("SELECT public_repos FROM contributions").fetchall(), [(10,)])
 
     def test_round_trip(self):
         failed = self.contribute(ALICE, "fail")
@@ -127,7 +127,7 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(self.protocol.chain()["databaseCID"], "")
         first = self.contribute(ALICE)
         self.assertEqual(first["status"], "Contributed")
-        self.assertNotIn(b"timezone", self.rpc("cat", arg=first["rawCID"]).content)
+        self.assertNotIn(b"public_repos", self.rpc("cat", arg=first["rawCID"]).content)
         self.assertNotIn("rawData", json.dumps(self.protocol.chain()))
         with self.assertRaisesRegex(ValueError, "already contributed"):
             self.protocol.post("/contributions", {**first, "seal": "0x00"})
@@ -147,8 +147,8 @@ class ProtocolTest(unittest.TestCase):
         db.write_bytes(base64.b64decode(self.protocol.read(state["databaseCID"], "database")))
         connection = duckdb.connect(str(db))
         try:
-            rows = connection.execute("SELECT owner, timezone FROM contributions ORDER BY asset_id").fetchall()
-            self.assertEqual(rows, [(a["account"], "UTC") for a in state["assets"][1:]])
+            rows = connection.execute("SELECT owner, public_repos, followers, following, public_gists, year(created_at) FROM contributions ORDER BY asset_id").fetchall()
+            self.assertEqual(rows, [(a["account"], 42, 128, 56, 8, 2018) for a in state["assets"][1:]])
         finally:
             connection.close()
         self.worker.poll()
@@ -179,6 +179,22 @@ class ProtocolTest(unittest.TestCase):
             self.protocol.post("/contributions", {**submission, "rawCID": wrong})
         self.assertEqual(self.protocol.chain()["assets"], [])
         self.assertEqual(self.contribute(ALICE)["status"], "Contributed")
+
+    def test_encryption_receipt(self):
+        first = self.contribute(ALICE, "prepare")
+        second = self.contribute(ALICE, "prepare")
+        self.assertNotEqual(first["rawCID"], second["rawCID"])
+        # Both CIDs hold the same authentic profile, but only one was signed for this receipt.
+        for change in ({"rawCID": second["rawCID"]}, {"owner": BOB}, {"signature": "0x"}):
+            result = self.protocol.post("/contributions", {**first, **change})
+            self.assertEqual(result["status"], "Failed")
+        self.assertEqual(self.worker.poll(), 0)
+        self.assertEqual(self.protocol.chain()["databaseCID"], "")
+        self.stop(self.server)
+        self.start()
+        self.assertEqual(self.protocol.post("/contributions", first)["status"], "Contributed")
+        self.assertEqual(self.worker.poll(), 0)
+        self.assertEqual(self.protocol.chain()["assets"][-1]["status"], "Finished")
 
     def test_tampering(self):
         asset = self.contribute(ALICE)

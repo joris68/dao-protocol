@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.28;
 
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {IDataRegistry} from "./IDataRegistry.sol";
 
 interface IRiscZeroVerifier {
     function verify(bytes calldata seal, bytes32 imageId, bytes32 journalDigest) external view;
 }
 
-/// Local prototype. A digest alone does not authenticate separately supplied public metadata.
-contract DataRegistryImpl is IDataRegistry {
+contract DataRegistryImpl is IDataRegistry, EIP712 {
+    bytes32 private constant RECEIPT_TYPEHASH = keccak256(
+        "EncryptionReceipt(address seller,bytes32 journalHash,bytes32 metadataHash,string rawCID)"
+    );
+    address public immutable encryptionSigner;
     mapping(address => File[]) public fileAssets;
     mapping(address => bool) public hasContributed;
     IRiscZeroVerifier public immutable VERIFIER;
@@ -25,22 +30,34 @@ contract DataRegistryImpl is IDataRegistry {
     error StaleDatabase();
     error EmptyCID();
 
-    constructor(address verifier, bytes32 image, bytes32 notary, string memory url, address worker) {
-        if (verifier.code.length == 0 || worker == address(0) || bytes(url).length == 0)
+    constructor(address verifier, bytes32 image, bytes32 notary, string memory url, address worker,
+                address signer) EIP712("DataRegistry", "1") {
+        if (verifier.code.length == 0 || worker == address(0) || signer == address(0) || bytes(url).length == 0)
             revert InvalidConfiguration();
         VERIFIER = IRiscZeroVerifier(verifier);
         IMAGE_ID = image;
         EXPECTED_NOTARY_KEY_FINGERPRINT = notary;
         validUrlHash = keccak256(bytes(url));
         transformer = worker;
+        encryptionSigner = signer;
     }
 
     function getFilesForAddres(address owner) external view returns (File[] memory) {
         return fileAssets[owner];
     }
 
+    function validReceipt(bytes32 journalHash, JournalData calldata journal, string calldata rawCID,
+                          bytes calldata signature) private view returns (bool) {
+        bytes32 structHash = keccak256(abi.encode(
+            RECEIPT_TYPEHASH, msg.sender, journalHash, keccak256(abi.encode(journal)), keccak256(bytes(rawCID))
+        ));
+        (address signer, ECDSA.RecoverError err,) = ECDSA.tryRecover(_hashTypedDataV4(structHash), signature);
+        return err == ECDSA.RecoverError.NoError && signer == encryptionSigner;
+    }
+
     function submitContribution(
-        bytes32 journalHash, JournalData calldata journal, bytes calldata seal, string calldata rawCID
+        bytes32 journalHash, JournalData calldata journal, bytes calldata seal, string calldata rawCID,
+        bytes calldata signature
     ) external override {
         if (bytes(rawCID).length == 0) revert EmptyCID();
         // This deployment supports one approved source per seller.
@@ -48,7 +65,8 @@ contract DataRegistryImpl is IDataRegistry {
         bytes32 source = keccak256(bytes(journal.url));
         FileStatus status = FileStatus.Failed;
         if (source == validUrlHash && journal.notaryKeyFingerprint == EXPECTED_NOTARY_KEY_FINGERPRINT
-            && keccak256(bytes(journal.method)) == keccak256("GET")) {
+            && keccak256(bytes(journal.method)) == keccak256("GET")
+            && validReceipt(journalHash, journal, rawCID, signature)) {
             try VERIFIER.verify(seal, IMAGE_ID, journalHash) {
                 status = FileStatus.Contributed;
                 hasContributed[msg.sender] = true;

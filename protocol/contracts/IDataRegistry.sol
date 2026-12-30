@@ -28,7 +28,8 @@ interface IDataRegistry {
     );
 
     function submitContribution(
-        bytes32 journalHash, JournalData calldata journal, bytes calldata seal, string calldata rawCID
+        bytes32 journalHash, JournalData calldata journal, bytes calldata seal, string calldata rawCID,
+        bytes calldata signature
     ) external;
 
     function submitTransformation(

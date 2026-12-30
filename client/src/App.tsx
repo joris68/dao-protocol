@@ -4,7 +4,7 @@ import { ContributeWizard } from '@/components/contribution/ContributeWizard'
 
 function App() {
   const [showConcepts, setShowConcepts] = useState(false)
-  const [showWizard, setShowWizard] = useState(false)
+  const [showWizard, setShowWizard] = useState(location.hash.startsWith('#github'))
 
   return (
     <main className="min-h-screen bg-background flex flex-col items-center justify-center px-6 py-16 text-center">
@@ -24,7 +24,7 @@ function App() {
         </h1>
 
         <p className="text-muted-foreground text-lg max-w-xl">
-          Follow a sample record from a simulated web proof to an encrypted community database.
+          Follow GitHub profile statistics from a simulated web proof to an encrypted community database.
         </p>
 
         {/* Actions */}

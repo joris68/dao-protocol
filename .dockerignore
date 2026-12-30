@@ -12,6 +12,7 @@
 !protocol/package*.json
 !protocol/hardhat.config.ts
 !protocol/config.ts
+!protocol/receipt.ts
 !protocol/tsconfig.json
 !protocol/contracts/**
 !protocol/test/**

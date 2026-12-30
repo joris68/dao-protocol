@@ -1,13 +1,16 @@
-import { apiBase } from "@/config"
+import { apiBase, type Profile } from "@/config"
 import { useEffect, useState } from 'react'
 import { contribute, type Asset } from '@/lib/contribution'
 import { post } from '@/lib/api'
 
 const send = post.bind(null, apiBase)
 
+type Preview = { oauth: boolean, profile: Profile | null, provider: string }
+
 export function useQueryData() {
+  const [preview, setPreview] = useState<Preview>()
   const [assets, setAssets] = useState<Asset[]>([])
-  const [error, setError] = useState('')
+  const [error, setError] = useState(location.hash === '#github-error' ? 'GitHub sign-in failed or was cancelled.' : '')
   const [offline, setOffline] = useState(false)
   const [step, setStep] = useState<number | null>(null)
   useEffect(() => {
@@ -15,8 +18,9 @@ export function useQueryData() {
     let timeout: ReturnType<typeof setTimeout>
     async function refresh() {
       try {
-        const chain = await send('/chain', {})
+        const [chain, current] = await Promise.all([send('/chain', {}), send('/profile', {})])
         if (!closed) {
+          setPreview(current)
           setAssets(chain.assets)
           setOffline(false)
         }
@@ -31,9 +35,10 @@ export function useQueryData() {
   }, [])
 
   async function submit(owner: string) {
+    if (!preview?.profile) return
     setError('')
     try {
-      const asset = await contribute(owner, send, setStep)
+      const asset = await contribute(owner, send, setStep, preview.profile)
       setAssets(current => [...current.filter(a => a.id !== asset.id), asset])
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Contribution failed')
@@ -41,5 +46,5 @@ export function useQueryData() {
       setStep(null)
     }
   }
-  return { assets, error, offline, step, submit }
+  return { preview, assets, error, offline, step, submit }
 }

@@ -9,7 +9,7 @@ COPY --from=access /app/ /app/
 COPY TransformationService/test_protocol.py .
 USER 65534
 ENV HOME=/tmp
-RUN --network=none python -m unittest -v
+RUN --network=none node --test ../local/github.test.mjs && python -m unittest -v
 
 FROM scratch AS checks
 COPY --from=client-test /app/client/dist/index.html /client.html

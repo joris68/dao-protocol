@@ -10,7 +10,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
-      ['^' + prefix + '/(prove|compress-web-proof|encrypt|contributions|chain)$']: {
+      '/github/': { target: process.env.ACCESS_URL ?? 'http://127.0.0.1:8787' },
+      ['^' + prefix + '/(profile|prove|compress-web-proof|encrypt|contributions|chain)$']: {
         target: process.env.ACCESS_URL ?? 'http://127.0.0.1:8787',
         rewrite: path => path.slice(prefix.length),
       },

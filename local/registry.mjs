@@ -1,3 +1,4 @@
+import { receiptDomain } from '../protocol/receipt.ts'
 import { chainConfig } from "../protocol/config.ts"
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -6,7 +7,7 @@ import { fingerprint, source, sellers } from '../client/src/config.ts'
 
 // Each restart creates an isolated EVM. Replay only public transactions to
 // rebuild the contract and event index from the Docker volume.
-export async function registry(dir) {
+export async function registry(dir, encryptionSigner) {
   const file = resolve(dir, 'transactions.json')
   const cwd = process.cwd()
   process.chdir(new URL('../protocol/', import.meta.url).pathname)
@@ -17,7 +18,7 @@ export async function registry(dir) {
   const verifier = await ethers.deployContract('MockRiscZeroVerifier')
   await verifier.waitForDeployment()
   const registry = await ethers.deployContract('DataRegistryImpl', [
-    await verifier.getAddress(), chainConfig.imageId, fingerprint, source, worker.address,
+    await verifier.getAddress(), chainConfig.imageId, fingerprint, source, worker.address, encryptionSigner,
   ])
   await registry.waitForDeployment()
   const state = { assets: [], events: [], databaseCID: '' }
@@ -29,7 +30,7 @@ export async function registry(dir) {
       const { owner, journal, journalHash, rawCID } = tx.input
       const account = accounts[sellers.indexOf(owner)]
       check(!await registry.hasContributed(account.address), 'Source already contributed by this seller')
-      const pending = await registry.connect(account).submitContribution(journalHash, journal, tx.seal, rawCID)
+      const pending = await registry.connect(account).submitContribution(journalHash, journal, tx.seal, rawCID, tx.signature)
       receipt = await pending.wait()
       const submitted = receipt.logs.find(log => log.fragment?.name === 'ContributionSubmitted')
       const verified = receipt.logs.some(log => log.fragment?.name === 'ContributionVerified')
@@ -68,7 +69,13 @@ export async function registry(dir) {
   }
   return {
     state,
-    submit(input, seal) { return mine({ action: 'submit', input, seal }) },
+    domain: receiptDomain((await ethers.provider.getNetwork()).chainId, await registry.getAddress()),
+    seller(owner) {
+      const account = accounts[sellers.indexOf(owner)]
+      check(account, 'Unknown seller')
+      return account.address
+    },
+    submit(input, seal, signature) { return mine({ action: 'submit', input, seal, signature }) },
     finish(input) { return mine({ action: 'finish', input }) },
   }
 }

@@ -7,7 +7,7 @@ import httpx
 from fastapi import FastAPI
 
 import config
-from exchange_info import append, transform
+from github_profile import append, transform
 from protocol_client import ProtocolClient
 from transformer import Transformer
 
