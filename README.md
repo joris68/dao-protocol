@@ -11,7 +11,7 @@ Open [the client](http://localhost:5173), choose **Try a contribution**, select 
 The [worker health endpoint](http://localhost:8000/health) shows whether the worker can reach the registry. Inspect the public transactions and latest database CID with
 
 ```sh
-docker compose exec access node --input-type=module -e "import { config } from './local/config.mjs'; fetch(config.url+'/chain',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(r=>r.json()).then(console.log)"
+docker compose exec access node --input-type=module -e "import { accessUrl } from './local/endpoint.mjs'; fetch(accessUrl+'/chain',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(r=>r.json()).then(console.log)"
 docker compose logs -f transformer access
 ```
 
@@ -56,10 +56,10 @@ The [factory](local/repositories/index.ts) loads one implementation of [StorageR
 
 | Layer | Configuration |
 |---|---|
-| React and proxy | [Public settings](client/src/config.ts) and [Vite](client/vite.config.ts) use `VITE_API_BASE` and the server-side `ACCESS_URL`. The source is fixed to `https://api.github.com/user`. |
-| Access | [config.mjs](local/config.mjs) sets the listener, data directory and mock attestation settings. |
+| React and proxy | [Vite](client/vite.config.ts) normalizes `VITE_API_BASE` for the browser and proxy. Only the proxy uses `ACCESS_URL` in the client container. |
+| Access | [Server](local/server.mjs) reads `BIND` and `DATA_DIR`. [Endpoint](local/endpoint.mjs) validates `ACCESS_PORT`. [Attestation](local/attestation.mjs) reads the mock credentials. |
 | Storage | [config.ts](local/repositories/config.ts) validates only the selected provider's endpoints and credentials. |
-| Worker | [config.py](TransformationService/config.py) reads `ACCESS_URL`, `POLL_SECONDS` and mock attestation settings. |
+| Worker | [Polling](TransformationService/main.py) reads `POLL_SECONDS`. [Protocol client](TransformationService/protocol_client.py) reads `ACCESS_URL` and mock attestation settings. |
 | Chain | [config.ts](protocol/config.ts) defines the isolated EVM and mock verifier image ID. |
 
 ## Local IPFS
@@ -86,9 +86,9 @@ The [test build](tests/Dockerfile) reuses the service images and runs the React 
 
 ## Transformation service
 
-[main.py](TransformationService/main.py) starts FastAPI, schedules polling and selects the dataset functions. [Transformer](TransformationService/transformer.py) processes pending verified contributions and adds the asset ID, owner, source URL and TLS timestamp. [ProtocolClient](TransformationService/protocol_client.py) handles registry calls, mock attestation, file transfers and signed updates.
+[FastAPI](TransformationService/main.py) polls the registry for verified GitHub contributions. The [worker](TransformationService/transformer.py) uses [ProtocolClient](TransformationService/protocol_client.py) to retrieve the raw profile and publish signed updates.
 
-The [GitHub profile implementation](TransformationService/github_profile.py) supplies two functions. `transform(data)` receives decoded JSON and returns the dataset fields for one row. The schema accepts `public_repos`, `followers`, `following`, `public_gists` and `created_at`. To change the mapping while keeping the same columns, replace just this function. If the columns change, also update `append(snapshot, record)`, which writes the complete row into DuckDB and returns the updated base64 snapshot.
+The browser and prover share the [GitHub endpoint and field list](client/src/lib/github.ts). The worker [validates the five fields](TransformationService/github_profile.py) and adds the asset ID, owner, source URL and TLS timestamp. The [database module](TransformationService/database.py) appends the row to a DuckDB snapshot. If you change the profile fields, update the shared field list, Python profile type and DuckDB schema together.
 
 ## How the registry checks the encrypted file
 

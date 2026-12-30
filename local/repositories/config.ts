@@ -9,7 +9,7 @@ function baseURL(value: string | undefined, key: string, remote = false) {
   return url.href.replace(/\/+$/, '')
 }
 
-export function storageConfig(env: NodeJS.ProcessEnv) {
+export function storageConfig(env: NodeJS.ProcessEnv = process.env) {
   const provider = env.STORAGE_PROVIDER ?? 'kubo'
   switch (provider) {
     case 'kubo':

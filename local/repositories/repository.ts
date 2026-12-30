@@ -1,5 +1,5 @@
+import { StorageError } from './storage-error.ts'
 export const isCID = (name: unknown): name is string => typeof name === 'string' && /^b[a-z2-7]{58}$/.test(name)
-export class StorageError extends Error {}
 
 export async function request(url: string, options: RequestInit, message: string) {
   try {

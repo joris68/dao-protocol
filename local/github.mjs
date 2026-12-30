@@ -1,11 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { source, fields } from '../client/src/config.ts'
+import { source, fields } from '../client/src/lib/github.ts'
 
 const sample = { public_repos: 42, followers: 128, following: 56, public_gists: 8, created_at: '2018-03-15T10:30:00Z' }
 const random = () => randomBytes(32).toString('base64url')
 const ttl = 600
 
-export function github(env, request = fetch) {
+export function github(env = process.env, request = fetch) {
   const id = env.GITHUB_CLIENT_ID
   const secret = env.GITHUB_CLIENT_SECRET
   if (!!id !== !!secret) throw Error('Set both GitHub OAuth credentials or neither')

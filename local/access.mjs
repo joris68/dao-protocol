@@ -3,20 +3,12 @@ import { Wallet, sha256 } from 'ethers'
 import { metadataHash, receiptTypes } from '../protocol/receipt.ts'
 import { encodeJournal } from '../client/src/lib/journal.ts'
 import { isCID } from "./repositories/repository.ts"
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs'
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { check, hash, mac, matches } from './validation.mjs'
+import { createAttestationVerifier } from './attestation.mjs'
 
-export const hash = data => createHash('sha256').update(data).digest('hex')
-export const mac = (key, data) => createHmac('sha256', key).update(data).digest('hex')
-export function check(value, message = 'Invalid request') {
-  if (!value) throw Error(message)
-}
-export function matches(value, expected) {
-  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) &&
-    timingSafeEqual(Buffer.from(value), Buffer.from(expected))
-}
-
-export function access({ dir, attester, measurement }, storage) {
+export function access(dir, storage) {
   mkdirSync(dir, { recursive: true })
   const file = dir + '/vault'
   if (!existsSync(file)) writeFileSync(file, randomBytes(96), { mode: 0o600, flag: 'wx' })
@@ -31,22 +23,7 @@ export function access({ dir, attester, measurement }, storage) {
     writeFileSync(signerFile, Wallet.createRandom().privateKey, { mode: 0o600, flag: 'wx' })
   }
   const signer = new Wallet(readFileSync(signerFile, 'utf8'))
-  const replayFile = dir + '/nonces.json'
-  const used = new Map(existsSync(replayFile) ? JSON.parse(readFileSync(replayFile, 'utf8')) : [])
-
-  function attest(operation, { timestamp, nonce, encryptedCID = '', attestation }) {
-    const now = Math.floor(Date.now() / 1000)
-    for (const [id, expiry] of used) if (expiry < now) used.delete(id)
-    check(Number.isSafeInteger(timestamp) && Math.abs(now - timestamp) <= 60, 'Stale quote')
-    check(attestation?.composeHash === measurement, 'Wrong measurement')
-    check(typeof nonce === 'string' && /^[0-9a-f]{32}$/.test(nonce) && !used.has(nonce),
-      'Invalid or repeated nonce')
-    const report = [operation, encryptedCID, timestamp, nonce, measurement].join('|')
-    check(matches(attestation.quote, mac(attester, report)), 'Invalid mock quote')
-    used.set(nonce, timestamp + 60)
-    writeFileSync(replayFile + '.tmp', JSON.stringify([...used]), { mode: 0o600 })
-    renameSync(replayFile + '.tmp', replayFile)
-  }
+  const attest = createAttestationVerifier(dir)
 
   // Bind each raw upload to the profile that produced it, without storing plaintext.
   function fileTag(name, kind, data) {

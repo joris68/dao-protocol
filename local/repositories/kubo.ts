@@ -1,4 +1,5 @@
-import { isCID, request, StorageError, uploadForm, type StorageRepository } from "./repository.ts"
+import { StorageError } from './storage-error.ts'
+import { isCID, request, uploadForm, type StorageRepository } from "./repository.ts"
 
 // The same 256 KiB chunk size must be used for uploads and CID verification.
 const options = 'cid-version=1&hash=sha2-256&raw-leaves=true&chunker=size-262144&progress=false'

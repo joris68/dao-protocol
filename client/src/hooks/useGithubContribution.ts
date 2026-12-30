@@ -1,13 +1,13 @@
-import { apiBase, type Profile } from "@/config"
+import type { Profile } from '@/lib/github'
 import { useEffect, useState } from 'react'
 import { contribute, type Asset } from '@/lib/contribution'
 import { post } from '@/lib/api'
 
-const send = post.bind(null, apiBase)
+const send = post.bind(null, import.meta.env.VITE_API_BASE)
 
-type Preview = { oauth: boolean, profile: Profile | null, provider: string }
+export type Preview = { oauth: boolean, profile: Profile | null, provider: string }
 
-export function useQueryData() {
+export function useGithubContribution() {
   const [preview, setPreview] = useState<Preview>()
   const [assets, setAssets] = useState<Asset[]>([])
   const [error, setError] = useState(location.hash === '#github-error' ? 'GitHub sign-in failed or was cancelled.' : '')

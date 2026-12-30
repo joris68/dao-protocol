@@ -2,8 +2,9 @@ import { receiptDomain } from '../protocol/receipt.ts'
 import { chainConfig } from "../protocol/config.ts"
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { check } from './access.mjs'
-import { fingerprint, source, sellers } from '../client/src/config.ts'
+import { check } from './validation.mjs'
+import { fingerprint, source } from '../client/src/lib/github.ts'
+import { sellers } from '../client/src/config.ts'
 
 // Each restart creates an isolated EVM. Replay only public transactions to
 // rebuild the contract and event index from the Docker volume.

@@ -1,7 +1,7 @@
 *
 !main.py
 !pyproject.toml
-!config.py
+!database.py
 !transformer.py
 !protocol_client.py
 !github_profile.py

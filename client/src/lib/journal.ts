@@ -1,4 +1,5 @@
-import { AbiCoder, sha256 } from 'ethers'
+import { AbiCoder, sha256, toUtf8Bytes } from 'ethers'
+import { fields as profileFields, fingerprint, profileRequest } from './github.ts'
 
 type Journal = {
   notaryKeyFingerprint: string
@@ -25,4 +26,17 @@ export function decodeJournal(bytes: string) {
   }
   // The digest covers all six fields. Only the first five belong in calldata.
   return { journal, rawData, journalHash: sha256(bytes) }
+}
+
+const extractionHash = sha256(toUtf8Bytes(JSON.stringify(profileFields)))
+
+export function githubJournal(tlsTimestamp: number) {
+  return { notaryKeyFingerprint: fingerprint, ...profileRequest, tlsTimestamp, extractionHash }
+}
+
+export function matchesJournal(journal: Journal) {
+  return journal.url === profileRequest.url &&
+    journal.method === profileRequest.method &&
+    journal.notaryKeyFingerprint === fingerprint &&
+    journal.extractionHash === extractionHash
 }

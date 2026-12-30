@@ -1,5 +1,5 @@
-import { source, fingerprint, fields, type Profile } from '../config.ts'
-import { decodeJournal } from './journal.ts'
+import { fields, profileRequest, type Profile } from './github.ts'
+import { decodeJournal, matchesJournal } from './journal.ts'
 
 export type Asset = {
   id: number
@@ -12,13 +12,13 @@ export type Asset = {
 type Send = (path: string, body: object) => Promise<unknown>
 export async function contribute(owner: string, send: Send, progress: (step: number) => void, preview?: Profile) {
   progress(0)
-  const presentation = await send('/prove', { url: source, method: 'GET' })
+  const presentation = await send('/prove', profileRequest)
   progress(1)
   const { data } = await send('/compress-web-proof', {
     presentation, extraction: { 'response.body': { jmespath: fields } },
   }) as { data: { journalDataAbi: string, zkProof: string } }
   const { journal, rawData, journalHash } = decodeJournal(data.journalDataAbi)
-  if (journal.url !== source || journal.method !== 'GET' || journal.notaryKeyFingerprint !== fingerprint) {
+  if (!matchesJournal(journal)) {
     throw Error('Journal mismatch')
   }
   if (preview && rawData !== JSON.stringify(preview)) throw Error('Profile changed. Review it and retry.')

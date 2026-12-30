@@ -1,22 +1,24 @@
 """FastAPI server and polling lifecycle for the compute service."""
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager, suppress
 
-import httpx
 from fastapi import FastAPI
 
-import config
-from github_profile import append, transform
-from protocol_client import ProtocolClient
+from protocol_client import ProtocolClient, access_client
 from transformer import Transformer
+
+POLL_SECONDS = float(os.getenv("POLL_SECONDS", "2"))
+if not 0 < POLL_SECONDS <= 3600:
+    raise ValueError("POLL_SECONDS must be between 0 and 3600 seconds")
 
 LOG = logging.getLogger("uvicorn.error")
 
 
 async def consume(app):
-    with httpx.Client(base_url=config.ACCESS_URL, timeout=30, trust_env=False) as client:
-        worker = Transformer(ProtocolClient(client), transform, append)
+    with access_client() as client:
+        worker = Transformer(ProtocolClient(client))
         while True:
             try:
                 failures = await asyncio.to_thread(worker.poll)
@@ -24,7 +26,7 @@ async def consume(app):
             except Exception as exc:
                 LOG.warning("Registry unavailable (%s)", type(exc).__name__)
                 app.state.status = "offline"
-            await asyncio.sleep(config.POLL_SECONDS)
+            await asyncio.sleep(POLL_SECONDS)
 
 
 @asynccontextmanager

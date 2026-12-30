@@ -4,10 +4,7 @@ pragma solidity ^0.8.28;
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {IDataRegistry} from "./IDataRegistry.sol";
-
-interface IRiscZeroVerifier {
-    function verify(bytes calldata seal, bytes32 imageId, bytes32 journalDigest) external view;
-}
+import {IRiscZeroVerifier} from "./IRiscZeroVerifier.sol";
 
 contract DataRegistryImpl is IDataRegistry, EIP712 {
     bytes32 private constant RECEIPT_TYPEHASH = keccak256(

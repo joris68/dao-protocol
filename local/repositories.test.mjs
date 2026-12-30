@@ -1,9 +1,10 @@
+import { StorageError } from './repositories/storage-error.ts'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { storageConfig } from './repositories/config.ts'
 import { loadRepository } from './repositories/index.ts'
-import { isCID, StorageError } from './repositories/repository.ts'
+import { isCID } from './repositories/repository.ts'
 
 // The integration suite provides the offline Kubo daemon. Stand in for Pinata
 // over HTTP to verify the upload and gateway wire formats without publishing.

@@ -1,24 +1,21 @@
 """Process verified contributions sequentially against the latest database."""
 import json
 import logging
-from collections.abc import Callable, Mapping
 
+from database import append
+from github_profile import parse_profile
 from protocol_client import ProtocolClient
 
 LOG = logging.getLogger("uvicorn.error")
-type Transform = Callable[[object], Mapping[str, object]]
-type Append = Callable[[str | None, dict], str]
 
 
 class Transformer:
-    def __init__(self, protocol: ProtocolClient, transform: Transform, append: Append):
+    def __init__(self, protocol: ProtocolClient):
         self.protocol = protocol
-        self.transform = transform
-        self.append = append
 
     def process(self, asset, previous):
         raw = self.protocol.read(asset["rawCID"], "raw")
-        fields = self.transform(json.loads(raw))
+        fields = parse_profile(json.loads(raw))
         journal = asset["journal"]
         record = {
             **fields,
@@ -28,7 +25,7 @@ class Transformer:
             "tls_timestamp": journal["tlsTimestamp"],
         }
         snapshot = self.protocol.read(previous, "database") if previous else None
-        updated = self.append(snapshot, record)
+        updated = append(snapshot, record)
         return self.protocol.publish(asset["id"], json.dumps([record]), previous, updated)
 
     def poll(self):

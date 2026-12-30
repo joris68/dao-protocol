@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
-import { fingerprint, sellers, source } from '../src/config.ts'
+import { sellers } from '../src/config.ts'
 import { contribute } from '../src/lib/contribution.ts'
-import { encodeJournal } from '../src/lib/journal.ts'
+import { encodeJournal, githubJournal } from '../src/lib/journal.ts'
 
-const journal = {
-  notaryKeyFingerprint: fingerprint, method: 'GET', url: source,
-  tlsTimestamp: 123, extractionHash: '0x' + '33'.repeat(32),
-}
+const journal = githubJournal(123)
 const raw = '{"public_repos":42,"followers":128,"following":56,"public_gists":8,"created_at":"2018-03-15T10:30:00Z"}'
 const bytes = encodeJournal(journal, raw)
 
@@ -29,7 +26,7 @@ test('only the encryption request receives the raw extraction', async () => {
 })
 
 test('rejects noncanonical or unapproved journals before uploading', async () => {
-  for (const journalDataAbi of [bytes + '00', encodeJournal({ ...journal, method: 'POST' }, raw)]) {
+  for (const journalDataAbi of [bytes + '00', encodeJournal({ ...journal, extractionHash: '0x' + '33'.repeat(32) }, raw), encodeJournal({ ...journal, method: 'POST' }, raw)]) {
     await assert.rejects(contribute(sellers[0], async path => {
       if (path === '/prove') return {}
       assert.equal(path, '/compress-web-proof')

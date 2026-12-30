@@ -1,4 +1,5 @@
-import { isCID, request, StorageError, uploadForm, type StorageRepository } from "./repository.ts"
+import { StorageError } from './storage-error.ts'
+import { isCID, request, uploadForm, type StorageRepository } from "./repository.ts"
 
 export function createRepository({ api, gateway, jwt }: { api: string, gateway: string, jwt: string }): StorageRepository {
   return {

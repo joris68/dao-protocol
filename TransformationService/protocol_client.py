@@ -1,19 +1,28 @@
 """Communication with the registry and access layer through the local API."""
 import hashlib
 import hmac
+import os
 import secrets
 import time
+from urllib.parse import urlsplit
 
 import httpx
 
-import config
+ACCESS_URL = os.getenv("ACCESS_URL", "http://127.0.0.1:8787").rstrip("/")
+url = urlsplit(ACCESS_URL)
+if url.scheme not in ("http", "https") or not url.hostname or url.username or url.query or url.fragment:
+    raise ValueError("Invalid ACCESS_URL")
+
+
+def access_client() -> httpx.Client:
+    return httpx.Client(base_url=ACCESS_URL, timeout=30, trust_env=False)
 
 
 class ProtocolClient:
     def __init__(self, client: httpx.Client):
         self.client = client
-        self.measurement = config.MOCK_MEASUREMENT
-        self.attester = config.MOCK_ATTESTER
+        self.measurement = os.getenv("MOCK_MEASUREMENT", "local-compose")
+        self.attester = os.getenv("MOCK_ATTESTER", "local-attester").encode()
 
     def post(self, path, body=None):
         response = self.client.post(path, json=body or {})

@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from github_profile import append, transform
+from github_profile import parse_profile
 from protocol_client import ProtocolClient
 from transformer import Transformer
 
@@ -32,7 +32,7 @@ class ProtocolTest(unittest.TestCase):
                        env=self.ipfs_env, check=True)
         self.start_kubo()
         self.start()
-        self.worker = Transformer(self.protocol, transform, append)
+        self.worker = Transformer(self.protocol)
 
     def start_kubo(self):
         self.kubo = subprocess.Popen(["ipfs", "daemon", "--offline"], env=self.ipfs_env,
@@ -103,22 +103,14 @@ class ProtocolTest(unittest.TestCase):
             time.sleep(0.1)
         self.fail("No transformation event")
 
-    def test_custom_transform(self):
-        def limit_repos(data):
-            return {**data, "public_repos": min(data["public_repos"], 10)}
-
-        self.contribute(ALICE)
-        worker = Transformer(self.protocol, limit_repos, append)
-        self.assertEqual(worker.poll(), 0)
-        state = self.protocol.chain()
-        asset = state["assets"][0]
-        records = json.loads(self.protocol.read(asset["transformedCID"], "records"))
-        self.assertEqual(records[0]["public_repos"], 10)
-        self.assertEqual(records[0]["owner"], asset["account"])
-        db = self.folder / "result.db"
-        db.write_bytes(base64.b64decode(self.protocol.read(state["databaseCID"], "database")))
-        with duckdb.connect(str(db), read_only=True) as connection:
-            self.assertEqual(connection.execute("SELECT public_repos FROM contributions").fetchall(), [(10,)])
+    def test_github_profile(self):
+        asset = self.contribute(ALICE)
+        profile = json.loads(self.protocol.read(asset["rawCID"], "raw"))
+        self.assertEqual(parse_profile(profile), profile)
+        for change in ({"login": "private"}, {"followers": True}, {"public_repos": -1},
+                       {"following": 2**53}, {"created_at": "invalid"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                parse_profile({**profile, **change})
 
     def test_round_trip(self):
         failed = self.contribute(ALICE, "fail")
